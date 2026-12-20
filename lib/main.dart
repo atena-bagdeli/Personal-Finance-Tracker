@@ -8,8 +8,34 @@ const purple = Color(0xFF6B2FD6), deep = Color(0xFF35227A), lilac = Color(0xFFB9
 const categories = ['خوراک', 'خرید', 'حمل‌ونقل', 'مسکن', 'سایر'];
 const shades = [purple, lilac, deep, Color(0xFF9170E8), Color(0xFFD9CDF8)];
 
+// ---------------------------------------------------------------------------
+// دوزبانه: فارسی (راست‌به‌چپ) و انگلیسی (چپ‌به‌راست)
+// ---------------------------------------------------------------------------
+final ValueNotifier<bool> isFa = ValueNotifier(true);
+
+String tr(String fa, String en) => isFa.value ? fa : en;
+
+// کلیدهای داخلی دسته‌ها همان متن فارسی می‌مانند تا داده‌های قبلی خراب نشوند
+const _catEn = {
+  'خوراک': 'Food',
+  'خرید': 'Shopping',
+  'حمل‌ونقل': 'Transport',
+  'مسکن': 'Housing',
+  'سایر': 'Other',
+  'درآمد': 'Income',
+};
+String catName(String key) => isFa.value ? key : (_catEn[key] ?? key);
+
+const _monthsEn = [
+  'Farvardin', 'Ordibehesht', 'Khordad', 'Tir', 'Mordad', 'Shahrivar',
+  'Mehr', 'Aban', 'Azar', 'Dey', 'Bahman', 'Esfand'
+];
+const _weekdaysEn = [
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+];
+
 String money(int v) =>
-    '${v < 0 ? '−' : ''}${v.abs().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ',')} تومان';
+    '${v < 0 ? '−' : ''}${v.abs().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ',')} ${tr('تومان', 'Toman')}';
 
 int parseNumber(String s) {
   const fa = '۰۱۲۳۴۵۶۷۸۹';
@@ -19,15 +45,30 @@ int parseNumber(String s) {
   return int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
 }
 
-void main() => runApp(MaterialApp(
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  isFa.value = prefs.getString('lang') != 'en'; // پیش‌فرض: فارسی
+  runApp(ValueListenableBuilder<bool>(
+    valueListenable: isFa,
+    builder: (_, fa, __) => MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: purple, primary: purple),
         scaffoldBackgroundColor: bg,
       ),
-      builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+      builder: (_, child) => Directionality(
+          textDirection: fa ? TextDirection.rtl : TextDirection.ltr, child: child!),
       home: const Home(),
-    ));
+    ),
+  ));
+}
+
+Future<void> setLang(bool fa) async {
+  isFa.value = fa;
+  final p = await SharedPreferences.getInstance();
+  await p.setString('lang', fa ? 'fa' : 'en');
+}
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -42,10 +83,19 @@ class _HomeState extends State<Home> {
   List<Map<String, dynamic>> tx = [], inst = [];
   Map<String, int> budgets = {};
 
+  void _onLang() => setState(() {});
+
   @override
   void initState() {
     super.initState();
+    isFa.addListener(_onLang);
     load();
+  }
+
+  @override
+  void dispose() {
+    isFa.removeListener(_onLang);
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -109,7 +159,7 @@ class _HomeState extends State<Home> {
           ]),
         ),
         Text(trailing, style: const TextStyle(fontWeight: FontWeight.bold)),
-        IconButton(tooltip: 'حذف', icon: const Icon(Icons.close, size: 18), onPressed: onDelete),
+        IconButton(tooltip: tr('حذف', 'Delete'), icon: const Icon(Icons.close, size: 18), onPressed: onDelete),
       ]));
 
   static const icons = {
@@ -155,9 +205,27 @@ class _HomeState extends State<Home> {
         ),
       );
 
+  Widget langButton() => InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => setLang(!isFa.value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+              color: const Color(0xFFEAE2FD), borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.language, size: 18, color: purple),
+            const SizedBox(width: 6),
+            Text(isFa.value ? 'EN' : 'فارسی',
+                style: const TextStyle(fontWeight: FontWeight.bold, color: purple)),
+          ]),
+        ),
+      );
+
   Widget weekChart() {
     final now = DateTime.now();
-    const names = ['د', 'س', 'چ', 'پ', 'ج', 'ش', 'ی'];
+    final names = isFa.value
+        ? ['د', 'س', 'چ', 'پ', 'ج', 'ش', 'ی']
+        : ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     final days = [for (var i = 6; i >= 0; i--) DateTime(now.year, now.month, now.day - i)];
     final values = [
       for (final d in days)
@@ -168,7 +236,8 @@ class _HomeState extends State<Home> {
     ];
     final top = max(1, values.reduce(max));
     return box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('هزینه‌ی هفت روز اخیر', style: TextStyle(fontWeight: FontWeight.bold)),
+      Text(tr('هزینه‌ی هفت روز اخیر', 'Spending, last 7 days'),
+          style: const TextStyle(fontWeight: FontWeight.bold)),
       Text(money(values.fold(0, (a, b) => a + b)), style: const TextStyle(color: Colors.grey, fontSize: 12)),
       const SizedBox(height: 12),
       SizedBox(
@@ -193,7 +262,9 @@ class _HomeState extends State<Home> {
   }
 
   String date(String iso) {
-    final f = Jalali.fromDateTime(DateTime.parse(iso)).formatter;
+    final j = Jalali.fromDateTime(DateTime.parse(iso));
+    if (!isFa.value) return '${j.day} ${_monthsEn[j.month - 1]}';
+    final f = j.formatter;
     return '${f.d} ${f.mN}';
   }
 
@@ -206,10 +277,16 @@ class _HomeState extends State<Home> {
         const CircleAvatar(backgroundColor: Color(0xFFEAE2FD), child: Icon(Icons.person, color: purple)),
         const SizedBox(width: 10),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('سلام 👋', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          Text('${today.formatter.wN}، ${today.formatter.d} ${today.formatter.mN}',
+          Text(tr('سلام 👋', 'Hello 👋'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text(
+              isFa.value
+                  ? '${today.formatter.wN}، ${today.formatter.d} ${today.formatter.mN}'
+                  : '${_weekdaysEn[DateTime.now().weekday - 1]}, ${today.day} ${_monthsEn[today.month - 1]}',
               style: const TextStyle(color: Colors.grey, fontSize: 12)),
         ]),
+        const Spacer(),
+        langButton(),
       ]),
       const SizedBox(height: 14),
       Container(
@@ -220,23 +297,24 @@ class _HomeState extends State<Home> {
           boxShadow: [BoxShadow(color: purple.withAlpha(70), blurRadius: 24, offset: const Offset(0, 10))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('مانده‌ی این ماه', style: TextStyle(color: Colors.white70)),
+          Text(tr('مانده‌ی این ماه', 'Balance this month'),
+              style: const TextStyle(color: Colors.white70)),
           Text(money(total(true) - total(false)),
               style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
           const SizedBox(height: 14),
           Row(children: [
-            pill('درآمد', total(true), Icons.south_west),
+            pill(tr('درآمد', 'Income'), total(true), Icons.south_west),
             const SizedBox(width: 10),
-            pill('هزینه', total(false), Icons.north_east),
+            pill(tr('هزینه', 'Expenses'), total(false), Icons.north_east),
           ]),
         ]),
       ),
       const SizedBox(height: 16),
       Row(children: [
-        action('ثبت تراکنش', Icons.add, add),
-        action('نمودار', Icons.pie_chart_outline, () => setState(() => tab = 1)),
-        action('بودجه', Icons.savings_outlined, () => setState(() => tab = 2)),
-        action('قسط‌ها', Icons.event_note_outlined, () => setState(() => tab = 3)),
+        action(tr('ثبت تراکنش', 'Add transaction'), Icons.add, add),
+        action(tr('نمودار', 'Chart'), Icons.pie_chart_outline, () => setState(() => tab = 1)),
+        action(tr('بودجه', 'Budget'), Icons.savings_outlined, () => setState(() => tab = 2)),
+        action(tr('قسط‌ها', 'Installments'), Icons.event_note_outlined, () => setState(() => tab = 3)),
       ]),
       const SizedBox(height: 16),
       weekChart(),
@@ -244,11 +322,14 @@ class _HomeState extends State<Home> {
         box(Row(children: [
           const Icon(Icons.notifications_active_outlined, color: purple),
           const SizedBox(width: 10),
-          Expanded(child: Text('${due.first['title']}، روز ${due.first['day']} ماه')),
+          Expanded(
+              child: Text(isFa.value
+                  ? '${due.first['title']}، روز ${due.first['day']} ماه'
+                  : '${due.first['title']}, due on day ${due.first['day']} of the month')),
           Text(money(due.first['amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
         ])),
-      heading('تراکنش‌های اخیر'),
-      if (tx.isEmpty) empty('هنوز تراکنشی ثبت نشده'),
+      heading(tr('تراکنش‌های اخیر', 'Recent transactions')),
+      if (tx.isEmpty) empty(tr('هنوز تراکنشی ثبت نشده', 'No transactions yet')),
       for (final t in tx.reversed)
         box(Row(children: [
           CircleAvatar(
@@ -264,7 +345,7 @@ class _HomeState extends State<Home> {
           Text('${t['income'] ? '+' : '−'} ${money(t['amount'])}',
               style: TextStyle(color: t['income'] ? Colors.green.shade700 : deep, fontWeight: FontWeight.bold)),
           IconButton(
-              tooltip: 'حذف',
+              tooltip: tr('حذف', 'Delete'),
               icon: const Icon(Icons.close, size: 16),
               onPressed: () => change(() => tx.remove(t))),
         ])),
@@ -275,7 +356,7 @@ class _HomeState extends State<Home> {
     final values = [for (final c in categories) spent(c)];
     final sum = total(false);
     return [
-      heading('هزینه‌ی این ماه'),
+      heading(tr('هزینه‌ی این ماه', 'Spending this month')),
       box(Column(children: [
         SizedBox(
           width: 190,
@@ -290,7 +371,7 @@ class _HomeState extends State<Home> {
           Row(children: [
             CircleAvatar(radius: 5, backgroundColor: shades[i]),
             const SizedBox(width: 8),
-            Expanded(child: Text(categories[i])),
+            Expanded(child: Text(catName(categories[i]))),
             Text(money(values[i])),
           ]),
       ])),
@@ -298,15 +379,16 @@ class _HomeState extends State<Home> {
   }
 
   List<Widget> budgetPage() => [
-        heading('بودجه‌ی ماهانه'),
+        heading(tr('بودجه‌ی ماهانه', 'Monthly budget')),
         for (final c in categories)
           InkWell(
             onTap: () async {
-              final v = await ask('بودجه‌ی $c', ['مبلغ (تومان)']);
+              final v = await ask(tr('بودجه‌ی ${catName(c)}', 'Budget: ${catName(c)}'),
+                  [tr('مبلغ (تومان)', 'Amount (Toman)')]);
               if (v != null) change(() => budgets[c] = parseNumber(v[0]));
             },
             child: box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(catName(c), style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               LinearProgressIndicator(
                 value: (budgets[c] ?? 0) == 0 ? 0 : min(1.0, spent(c) / budgets[c]!),
@@ -316,8 +398,9 @@ class _HomeState extends State<Home> {
               ),
               const SizedBox(height: 6),
               Text((budgets[c] ?? 0) == 0
-                  ? 'برای تعیین سقف لمس کن'
-                  : '${money(spent(c))} از ${money(budgets[c]!)}'),
+                  ? tr('برای تعیین سقف لمس کن', 'Tap to set a limit')
+                  : tr('${money(spent(c))} از ${money(budgets[c]!)}',
+                      '${money(spent(c))} of ${money(budgets[c]!)}')),
             ])),
           ),
       ];
@@ -326,23 +409,24 @@ class _HomeState extends State<Home> {
     final sorted = [...inst]..sort((a, b) => (a['day'] as int).compareTo(b['day']));
     final today = Jalali.now().day;
     return [
-      heading('قسط‌ها'),
-      if (inst.isEmpty) empty('با دکمه‌ی + قسط اضافه کن'),
+      heading(tr('قسط‌ها', 'Installments')),
+      if (inst.isEmpty) empty(tr('با دکمه‌ی + قسط اضافه کن', 'Tap + to add an installment')),
       for (final i in sorted) ...[
         row(
           i['title'],
           i['paid'] == monthKey
-              ? 'این ماه پرداخت شد'
+              ? tr('این ماه پرداخت شد', 'Paid this month')
               : i['day'] < today
-                  ? 'سررسید گذشته (روز ${i['day']})'
+                  ? tr('سررسید گذشته (روز ${i['day']})', 'Overdue (day ${i['day']})')
                   : i['day'] == today
-                      ? 'سررسید امروز است'
-                      : '${i['day'] - today} روز مانده',
+                      ? tr('سررسید امروز است', 'Due today')
+                      : tr('${i['day'] - today} روز مانده',
+                          '${i['day'] - today} ${i['day'] - today == 1 ? 'day' : 'days'} left'),
           money(i['amount']),
           () => change(() => inst.remove(i)),
         ),
         if (i['paid'] != monthKey)
-          TextButton(onPressed: () => change(() => i['paid'] = monthKey), child: const Text('پرداخت کردم')),
+          TextButton(onPressed: () => change(() => i['paid'] = monthKey), child: Text(tr('پرداخت کردم', 'Mark as paid'))),
       ],
     ];
   }
@@ -360,10 +444,10 @@ class _HomeState extends State<Home> {
           ]),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('لغو', 'Cancel'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, [for (final x in c) x.text.trim()]),
-              child: const Text('ذخیره')),
+              child: Text(tr('ذخیره', 'Save'))),
         ],
       ),
     );
@@ -371,7 +455,11 @@ class _HomeState extends State<Home> {
 
   Future<void> add() async {
     if (tab == 3) {
-      final v = await ask('قسط جدید', ['عنوان', 'مبلغ (تومان)', 'روز سررسید در ماه (۱ تا ۳۱)']);
+      final v = await ask(tr('قسط جدید', 'New installment'), [
+        tr('عنوان', 'Title'),
+        tr('مبلغ (تومان)', 'Amount (Toman)'),
+        tr('روز سررسید در ماه (۱ تا ۳۱)', 'Due day of the month (1–31)')
+      ]);
       if (v == null) return;
       final amount = parseNumber(v[1]), day = parseNumber(v[2]);
       if (v[0].isEmpty || amount <= 0 || day < 1 || day > 31) return warn();
@@ -381,14 +469,14 @@ class _HomeState extends State<Home> {
     var kind = 'خوراک';
     final picked = await showDialog<String>(
       context: context,
-      builder: (ctx) => SimpleDialog(title: const Text('نوع تراکنش'), children: [
+      builder: (ctx) => SimpleDialog(title: Text(tr('نوع تراکنش', 'Transaction type')), children: [
         for (final k in ['درآمد', ...categories])
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, k), child: Text(k)),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, k), child: Text(catName(k))),
       ]),
     );
     if (picked == null) return;
     kind = picked;
-    final v = await ask(kind, ['عنوان', 'مبلغ (تومان)']);
+    final v = await ask(catName(kind), [tr('عنوان', 'Title'), tr('مبلغ (تومان)', 'Amount (Toman)')]);
     if (v == null) return;
     final amount = parseNumber(v[1]);
     if (v[0].isEmpty || amount <= 0) return warn();
@@ -402,7 +490,8 @@ class _HomeState extends State<Home> {
   }
 
   void warn() => ScaffoldMessenger.of(context)
-      .showSnackBar(const SnackBar(content: Text('عنوان، مبلغ و روز را درست وارد کن')));
+      .showSnackBar(SnackBar(
+          content: Text(tr('عنوان، مبلغ و روز را درست وارد کن', 'Please enter a valid title, amount and day'))));
 
   @override
   Widget build(BuildContext context) {
@@ -419,7 +508,7 @@ class _HomeState extends State<Home> {
       ),
       floatingActionButton: tab == 3
           ? FloatingActionButton(
-              tooltip: 'افزودن',
+              tooltip: tr('افزودن', 'Add'),
               backgroundColor: purple,
               foregroundColor: Colors.white,
               onPressed: add,
@@ -429,11 +518,12 @@ class _HomeState extends State<Home> {
         backgroundColor: Colors.white,
         selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'خانه'),
-          NavigationDestination(icon: Icon(Icons.pie_chart_outline), label: 'نمودار'),
-          NavigationDestination(icon: Icon(Icons.savings_outlined), label: 'بودجه'),
-          NavigationDestination(icon: Icon(Icons.event_note_outlined), label: 'قسط‌ها'),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.home_outlined), label: tr('خانه', 'Home')),
+          NavigationDestination(icon: const Icon(Icons.pie_chart_outline), label: tr('نمودار', 'Chart')),
+          NavigationDestination(icon: const Icon(Icons.savings_outlined), label: tr('بودجه', 'Budget')),
+          NavigationDestination(
+              icon: const Icon(Icons.event_note_outlined), label: tr('قسط‌ها', 'Installments')),
         ],
       ),
     );
