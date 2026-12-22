@@ -1,18 +1,24 @@
-import java.util.Properties
-import java.io.FileInputStream
+plugins {
+    id("com.android.application")
+    id("dev.flutter.flutter-gradle-plugin")
+}
 
-// Load Keystore properties
+import java.util.Properties
+
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+if (!keystorePropertiesFile.exists()) {
+    throw GradleException("key.properties file not found!")
 }
 
-plugins {
-    id("com.android.application")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
-    id("dev.flutter.flutter-gradle-plugin")
+keystorePropertiesFile.inputStream().use {
+    keystoreProperties.load(it)
+}
+
+fun getKeystoreProperty(name: String): String {
+    return keystoreProperties.getProperty(name)
+        ?: throw GradleException("Missing '$name' in key.properties")
 }
 
 android {
@@ -33,13 +39,12 @@ android {
         versionName = flutter.versionName
     }
 
-    // Release signing configuration
     signingConfigs {
         create("release") {
-            keyAlias = keystoreProperties["keyAlias"] as String
-            keyPassword = keystoreProperties["keyPassword"] as String
-            storeFile = file(keystoreProperties["storeFile"] as String)
-            storePassword = keystoreProperties["storePassword"] as String
+            keyAlias = getKeystoreProperty("keyAlias")
+            keyPassword = getKeystoreProperty("keyPassword")
+            storeFile = file(getKeystoreProperty("storeFile"))
+            storePassword = getKeystoreProperty("storePassword")
         }
     }
 
